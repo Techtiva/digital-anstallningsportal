@@ -1,0 +1,57 @@
+# Egen MariaDB i Docker i stället för databasen på värden: för att testa hela flödet från en tom databas.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.localdb.yml up -d --build
+#   docker compose -f docker-compose.yml -f docker-compose.localdb.yml logs app   # installationskoden
+#
+# Börja om från en tom databas (tar bort databasens volym; databasen på värden påverkas inte):
+#   docker compose -f docker-compose.yml -f docker-compose.localdb.yml down -v
+#
+# Tillbaka till databasen på värden: kör utan -f docker-compose.localdb.yml.
+#
+# Användare, lösenord och databasnamn tas från .env.local (MARIADB_USERNAME, MARIADB_PASSWORD,
+# MARIADB_DATABASE), så inget behöver ändras där. Från värden nås databasen på localhost:3307.
+services:
+  mariadb:
+    image: mariadb:11.4
+    restart: unless-stopped
+    env_file:
+      - path: .env.local
+        format: raw
+    # Imagen läser MARIADB_USER; appen använder MARIADB_USERNAME. Är användaren root sätts lösenordet
+    # som root-lösenord (imagen kan inte skapa root som vanlig användare); annars slumpas root-lösenordet.
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        if [ "$$MARIADB_USERNAME" = root ]; then
+        export MARIADB_ROOT_PASSWORD="$$MARIADB_PASSWORD"; unset MARIADB_PASSWORD;
+        else
+        export MARIADB_USER="$$MARIADB_USERNAME" MARIADB_RANDOM_ROOT_PASSWORD=yes;
+        fi;
+        exec docker-entrypoint.sh mariadbd
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - mariadb-data:/var/lib/mysql
+
+  flyway:
+    environment:
+      MARIADB_HOST: mariadb
+    depends_on:
+      mariadb:
+        condition: service_healthy
+
+  app:
+    environment:
+      MARIADB_HOST: mariadb
+    depends_on:
+      mariadb:
+        condition: service_healthy
+
+volumes:
+  mariadb-data:

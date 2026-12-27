@@ -1,0 +1,28 @@
+# Load balancer in front of the app replicas. Upstreams are looked up in Docker DNS,
+# so `docker compose up --scale app=N` is picked up without a restart.
+:80 {
+	reverse_proxy {
+		dynamic a {
+			name app
+			port 3000
+			refresh 5s
+		}
+		lb_policy round_robin
+		health_uri /api/health
+		health_interval 10s
+	}
+}
+
+# Internal site for the PDF service replicas (Gotenberg); only the app and localhost reach it.
+:3002 {
+	reverse_proxy {
+		dynamic a {
+			name gotenberg
+			port 3000
+			refresh 5s
+		}
+		lb_policy round_robin
+		health_uri /health
+		health_interval 10s
+	}
+}

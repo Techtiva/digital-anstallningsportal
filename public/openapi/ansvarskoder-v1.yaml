@@ -1,0 +1,126 @@
+openapi: '3.0.3'
+info:
+  title: Ansvarskoder per chef
+  version: '1.0.0'
+  description: |
+    API som organisationens system (t.ex. löne-, HR- eller ekonomisystem) tillhandahåller och som
+    Digital anställningsportal anropar för att hämta varje chefs ansvarskoder.
+
+    **Så används det**
+    - Tjänsten gör `GET` på den adress som anges under Systeminställningar > Ansvarskoder, med det
+      inställda intervallet (standard var 60:e minut) och när en administratör väljer "Synka nu".
+    - Svaret ska innehålla **alla** chefer och **alla** deras ansvarskoder (fullständig bild, inte
+      ändringar). En kod som inte längre finns med i svaret inaktiveras för chefen; en chef som inte
+      finns med alls får alla sina synkade koder inaktiverade. Koder som lagts in för hand i tjänsten
+      påverkas inte.
+    - Chefer matchas mot konton i tjänsten på **personnummer**. Personnumret på kontot synkas från
+      användarkatalogen (LDAP eller SCIM); chefer utan matchande konto hoppas över och redovisas i
+      synkens status.
+    - Ett svar utan chefer, eller där ingen chef matchar ett konto, ändrar ingenting (skydd mot att ett
+      tomt eller felaktigt svar tömmer alla chefers koder).
+    - Stora svar kan delas upp i sidor: ange adressen till nästa sida i `next`. Nästa sida måste ligga
+      på samma värd som den inställda adressen.
+
+    **Säkerhet**
+    - Endast HTTPS. Ett certifikat från en intern CA går att lita på genom att ange CA:n i inställningarna.
+    - Autentisering med API-nyckel i en header (standard `X-API-Key`) eller OAuth2 client credentials
+      (Bearer-token från organisationens token-tjänst).
+    - Svaret innehåller personnummer och ska behandlas som personuppgifter.
+servers:
+  - url: https://ekonomi.example.se/api
+    description: Exempel; den verkliga adressen anges i tjänsten
+paths:
+  /responsibility-codes:
+    get:
+      operationId: listResponsibilityCodes
+      summary: Alla chefers ansvarskoder
+      security:
+        - apiKey: []
+        - oauth2: []
+      responses:
+        '200':
+          description: Chefer med sina ansvarskoder (en sida)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponsibilityCodePage'
+              example:
+                managers:
+                  - personalNumber: '198704012395'
+                    responsibilityCodes:
+                      - code: '4000'
+                        name: IT-avdelningen
+                      - code: '4100'
+                        name: IT-support
+                        description: Support och service
+                  - personalNumber: '19750615-1237'
+                    responsibilityCodes:
+                      - code: '2000'
+                        name: Utbildning
+                next: https://ekonomi.example.se/api/responsibility-codes?page=2
+        '401':
+          description: Saknad eller ogiltig nyckel/token
+        '403':
+          description: Klienten saknar behörighet
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Headerns namn går att ändra i tjänsten
+    oauth2:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://login.example.se/oauth2/token
+          scopes: {}
+  schemas:
+    ResponsibilityCodePage:
+      type: object
+      required: [managers]
+      properties:
+        managers:
+          type: array
+          items:
+            $ref: '#/components/schemas/Manager'
+        next:
+          type: string
+          nullable: true
+          description: Adress till nästa sida (absolut eller relativ); utelämnas eller null på sista sidan
+    Manager:
+      type: object
+      required: [personalNumber, responsibilityCodes]
+      properties:
+        personalNumber:
+          type: string
+          description: |
+            Chefens personnummer eller samordningsnummer. 12 siffror (ÅÅÅÅMMDDNNNN) rekommenderas;
+            ÅÅÅÅMMDD-NNNN och ÅÅMMDD-NNNN godtas. Ogiltiga nummer hoppas över.
+          example: '198704012395'
+        responsibilityCodes:
+          type: array
+          description: Chefens alla ansvarskoder. En tom lista inaktiverar chefens synkade koder.
+          items:
+            $ref: '#/components/schemas/ResponsibilityCode'
+    ResponsibilityCode:
+      type: object
+      required: [code, name]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 20
+          description: Ansvarskoden (ansvar), unik per chef
+          example: '4000'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Enhetens namn, visas i anställningsformuläret
+          example: IT-avdelningen
+        description:
+          type: string
+          nullable: true
+          maxLength: 1000
+          description: Valfri beskrivning; utelämnad används namnet

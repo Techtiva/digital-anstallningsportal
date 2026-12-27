@@ -1,0 +1,217 @@
+{
+  "extends": [],
+  "parser": "@typescript-eslint/parser",
+  "parserOptions": {
+    "ecmaVersion": 2023,
+    "sourceType": "module",
+    "ecmaFeatures": {
+      "jsx": true
+    }
+  },
+  "plugins": ["@typescript-eslint", "import"],
+  "rules": {
+    // ===== Google TypeScript Style Guide =====
+
+    // Naming Conventions
+    "@typescript-eslint/naming-convention": [
+      "error",
+      {
+        "selector": "default",
+        "format": ["camelCase"],
+        "leadingUnderscore": "allow",
+        "trailingUnderscore": "forbid"
+      },
+      {
+        "selector": "variable",
+        "format": ["camelCase", "UPPER_CASE", "PascalCase"],
+        "leadingUnderscore": "allow"
+      },
+      {
+        "selector": "parameter",
+        "format": ["camelCase"],
+        "leadingUnderscore": "allow"
+      },
+      {
+        "selector": "typeLike",
+        "format": ["PascalCase"]
+      },
+      {
+        "selector": "enumMember",
+        "format": ["UPPER_CASE"]
+      },
+      {
+        "selector": "interface",
+        "format": ["PascalCase"],
+        "custom": {
+          "regex": "^I[A-Z]",
+          "match": false
+        }
+      },
+      {
+        "selector": "typeAlias",
+        "format": ["PascalCase"]
+      }
+    ],
+
+    // Type Inference - prefer inference over explicit types
+    "@typescript-eslint/no-inferrable-types": "error",
+
+    // Array Types - prefer T[] over Array<T>
+    "@typescript-eslint/array-type": ["error", { "default": "array" }],
+
+    // No any - discourage use of any
+    "@typescript-eslint/no-explicit-any": "warn",
+
+    // Consistent Type Definitions - prefer interface
+    "@typescript-eslint/consistent-type-definitions": ["error", "interface"],
+
+    // Type Imports - always use type imports
+    "@typescript-eslint/consistent-type-imports": [
+      "error",
+      {
+        "prefer": "type-imports",
+        "fixStyle": "separate-type-imports",
+        "disallowTypeAnnotations": false
+      }
+    ],
+
+    // No unused vars
+    "@typescript-eslint/no-unused-vars": [
+      "warn",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_"
+      }
+    ],
+
+    // Prefer nullish coalescing
+    "@typescript-eslint/prefer-nullish-coalescing": "error",
+
+    // Prefer optional chain
+    "@typescript-eslint/prefer-optional-chain": "error",
+
+    // No floating promises
+    "@typescript-eslint/no-floating-promises": "warn",
+
+    // Await thenable
+    "@typescript-eslint/await-thenable": "error",
+
+    // ===== Code Quality =====
+
+    // Console - warn on console.log, allow error and warn
+    "no-console": ["warn", { "allow": ["warn", "error"] }],
+
+    // Prefer const
+    "prefer-const": "error",
+
+    // No var
+    "no-var": "error",
+
+    // Prefer arrow functions
+    "prefer-arrow-callback": "error",
+
+    // No unnecessary template literals
+    "@typescript-eslint/no-unnecessary-template-expression": "error",
+
+    // ===== React/Next.js Best Practices =====
+
+    // JSX curly braces only when needed
+    "react/jsx-curly-brace-presence": ["error", { "props": "never", "children": "never" }],
+
+    // Self-closing components
+    "react/self-closing-comp": ["error", { "component": true, "html": true }],
+
+    // No unescaped entities
+    "react/no-unescaped-entities": "error",
+
+    // Exhaustive deps
+    "react-hooks/exhaustive-deps": "warn",
+
+    // Rules of hooks
+    "react-hooks/rules-of-hooks": "error",
+
+    // ===== Import Order =====
+    "import/order": [
+      "error",
+      {
+        "groups": [
+          "builtin",
+          "external",
+          "internal",
+          ["parent", "sibling"],
+          "index",
+          "object",
+          "type"
+        ],
+        "pathGroups": [
+          {
+            "pattern": "react",
+            "group": "external",
+            "position": "before"
+          },
+          {
+            "pattern": "next/**",
+            "group": "external",
+            "position": "before"
+          },
+          {
+            "pattern": "@mui/**",
+            "group": "external",
+            "position": "after"
+          },
+          {
+            "pattern": "@/**",
+            "group": "internal",
+            "position": "after"
+          }
+        ],
+        "pathGroupsExcludedImportTypes": ["react"],
+        "newlines-between": "never",
+        "alphabetize": {
+          "order": "asc",
+          "caseInsensitive": true
+        }
+      }
+    ],
+
+    // No duplicate imports
+    "import/no-duplicates": "error",
+
+    // ===== Additional Best Practices =====
+
+    // Eqeqeq - require === and !==
+    "eqeqeq": ["error", "always"],
+
+    // No implicit coercion
+    "no-implicit-coercion": "error",
+
+    // Prefer template literals
+    "prefer-template": "error",
+
+    // No nested ternary
+    "no-nested-ternary": "warn",
+
+    // Max params
+    "max-params": ["warn", 4],
+
+    // Complexity
+    "complexity": ["warn", 15]
+  },
+  "overrides": [
+    {
+      "files": ["*.tsx"],
+      "rules": {
+        // Allow PascalCase for React components
+        "@typescript-eslint/naming-convention": "off"
+      }
+    },
+    {
+      "files": ["app/**/*.tsx", "app/**/*.ts"],
+      "rules": {
+        // Next.js App Router specific rules
+        "import/no-default-export": "off"
+      }
+    }
+  ]
+}

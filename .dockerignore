@@ -1,0 +1,13 @@
+# Secrets are passed at runtime (docker-compose env_file), never baked into the image
+.env*
+!.env.example
+
+node_modules
+.next
+.git
+.github
+*.tsbuildinfo
+npm-debug.log*
+
+# Certificates are mounted at runtime (docker-compose), never baked into the image
+certs

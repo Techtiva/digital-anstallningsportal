@@ -1,0 +1,141 @@
+# App (several replicas) + Redis + PDF service (Gotenberg, several replicas) + load balancer.
+#   docker compose up -d --build
+#   docker compose up -d --scale app=4      # change the number of instances
+#   docker compose up -d --scale gotenberg=4
+#
+# Runtime settings come from .env.local (never baked into the image). Values that must differ
+# inside Docker are overridden below. MariaDB and Keycloak run on the host.
+services:
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    # Shared state only (cache, rate limits, SAML request IDs and login handoffs); no persistence needed
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Databasschemat: körs före appen och avslutas. En tom databas får hela schemat (V1, V2, ...);
+  # en befintlig databas utan Flyway-historik baslinjeras på V2 och får bara nyare migreringar.
+  # Från värden (npm run dev): docker compose run --rm flyway
+  flyway:
+    image: flyway/flyway:11.20.0
+    restart: "no"
+    env_file:
+      - path: .env.local
+        format: raw
+    environment:
+      MARIADB_HOST: ${DOCKER_MARIADB_HOST:-host.docker.internal}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./db/migration:/flyway/sql:ro
+    # $$ = bokstavligt $ för skalet; anslutningsuppgifterna kommer från .env.local, samma som appens
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        exec flyway
+        -url="jdbc:mariadb://$${MARIADB_HOST}:$${MARIADB_PORT:-3306}/$${MARIADB_DATABASE}"
+        -user="$${MARIADB_USERNAME}" -password="$${MARIADB_PASSWORD}"
+        -locations=filesystem:/flyway/sql
+        -baselineOnMigrate=true -baselineVersion=2
+        -connectRetries=10
+        migrate
+
+  app:
+    build: .
+    image: employmentprocess:latest
+    restart: unless-stopped
+    deploy:
+      replicas: ${APP_REPLICAS:-2}
+    env_file:
+      - path: .env.local
+        format: raw # values are taken literally; no $-interpolation of secrets
+    environment:
+      NODE_ENV: production
+      REDIS_URL: redis://redis:6379
+      # MariaDB stores times in its server's local zone (time_zone=SYSTEM) and mysql2 reads them as the
+      # app's local time, so the app must run in the same zone as the DB server or times are off by 1-2h
+      TZ: ${APP_TZ:-Europe/Stockholm}
+      # PDF rendering goes through the load balancer's internal site, spread over the gotenberg replicas
+      PDF_SERVICE_URL: http://lb:3002
+      # localhost inside a container is the container itself; reach MariaDB on the host
+      MARIADB_HOST: ${DOCKER_MARIADB_HOST:-host.docker.internal}
+      # BankID signing. Defaults to BankID's test environment with its public test certificate;
+      # for production set the URL and point the paths at your RP certificate under ./certs
+      BANKID_API_URL: ${BANKID_API_URL:-https://appapi2.test.bankid.com/rp/v6.0}
+      BANKID_CERT_PATH: ${BANKID_CERT_PATH:-/app/certs/bankid-test/FPTestcert5_20240610_cert.pem}
+      BANKID_KEY_PATH: ${BANKID_KEY_PATH:-/app/certs/bankid-test/FPTestcert5_20240610_key.pem}
+      BANKID_CA_PATH: ${BANKID_CA_PATH:-/app/certs/bankid-test/appapi2.test.bankid.com.pem}
+    volumes:
+      # Certificates are mounted, never baked into the image
+      - ./certs:/app/certs:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      redis:
+        condition: service_healthy
+      flyway:
+        condition: service_completed_successfully
+
+  gotenberg:
+    image: gotenberg/gotenberg:8.21.1
+    restart: unless-stopped
+    deploy:
+      replicas: ${PDF_REPLICAS:-2}
+    # Stateless HTML->PDF; reachable only from the app via lb:3002, no published port.
+    # Chromium may load nothing but the uploaded files (no network fetches, no JavaScript).
+    command:
+      - gotenberg
+      - --chromium-disable-javascript=true
+      - --chromium-allow-list=^file:///tmp/.*
+      - --api-timeout=30s
+      - --log-level=warn
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Dev only (docker compose --profile dev up -d): fångar all e-post, webbgränssnitt på http://localhost:8025.
+  # Ange SMTP-server "mailpit", port 1025, säkerhet "Ingen" i Systeminställningar > E-post.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    profiles: ["dev"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  # Dev only: testkatalog för LDAP-synken. I Systeminställningar > Användarkatalog:
+  # URL ldap://openldap:389, bind-DN cn=admin,dc=example,dc=org, lösenord admin,
+  # bas-DN dc=example,dc=org, grupper ou=Groups,dc=example,dc=org. Från värden: ldap://localhost:1389
+  openldap:
+    image: osixia/openldap:1.5.0
+    profiles: ["dev"]
+    restart: unless-stopped
+    command: ["--copy-service"]
+    environment:
+      LDAP_ORGANISATION: Example
+      LDAP_DOMAIN: example.org
+      LDAP_ADMIN_PASSWORD: admin
+    ports:
+      - "127.0.0.1:1389:389"
+    volumes:
+      - ./docker/openldap/seed.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-seed.ldif:ro
+
+  lb:
+    image: caddy:2.10
+    restart: unless-stopped
+    # Must match NEXTAUTH_URL (and the SAML ACS URL registered in Keycloak)
+    ports:
+      - "${APP_PORT:-3000}:80"
+      # PDF service, localhost only: lets `npm run dev` on the host use it
+      - "127.0.0.1:${PDF_PORT:-3002}:3002"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - app
+      - gotenberg
